@@ -294,6 +294,37 @@ def _get_compiler_args(ctx, compilation_context, srcs):
 
     return args
 
+def _split_resource_dir_args(compiler_args):
+    """Splits -resource-dir out of the compiler arguments.
+
+    clang-tidy adds its own default -resource-dir unless it finds one among the
+    compiler arguments on its command line. It doesn't look inside a --config
+    file, which the Clang driver only reads later, and the default it adds then
+    wins. With a hermetic toolchain that passes -resource-dir, Clang's builtin
+    headers (stddef.h, ...) are then not found.
+
+    Args:
+        compiler_args: list of compiler arguments
+
+    Returns:
+        A tuple of the -resource-dir arguments and all other arguments.
+    """
+    resource_dir_args = []
+    other_args = []
+    is_value = False
+    for arg in compiler_args:
+        if is_value:
+            resource_dir_args.append(arg)
+            is_value = False
+        elif arg == "-resource-dir":
+            resource_dir_args.append(arg)
+            is_value = True
+        elif arg.startswith("-resource-dir="):
+            resource_dir_args.append(arg)
+        else:
+            other_args.append(arg)
+    return resource_dir_args, other_args
+
 def clang_tidy_action(ctx, compilation_context, executable, srcs, stdout, exit_code, patch = None, args = []):
     """Create a Bazel Action that spawns a clang-tidy process.
 
@@ -349,8 +380,10 @@ def clang_tidy_action(ctx, compilation_context, executable, srcs, stdout, exit_c
 
         # pass compiler args via a params file. The command line may already be long due to
         # sources, which can't go the params file, so materialize it always.
+        # -resource-dir stays on the command line, where clang-tidy looks for it.
+        resource_dir_args, other_compiler_args = _split_resource_dir_args(compiler_args)
         compiler_args_obj = ctx.actions.args()
-        compiler_args_obj.add_all(compiler_args)
+        compiler_args_obj.add_all(other_compiler_args)
         compiler_args_obj.use_param_file("--config %s", use_always = True)
 
         ctx.actions.run_shell(
@@ -358,7 +391,7 @@ def clang_tidy_action(ctx, compilation_context, executable, srcs, stdout, exit_c
             outputs = outputs,
             tools = tools,
             command = executable._clang_tidy_wrapper.path + " $@",
-            arguments = [coreutils.path, executable._clang_tidy.path] + clang_tidy_args + ["--", compiler_args_obj],
+            arguments = [coreutils.path, executable._clang_tidy.path] + clang_tidy_args + ["--"] + resource_dir_args + [compiler_args_obj],
             env = env,
             mnemonic = _MNEMONIC,
             progress_message = "Linting %{{label}}:{} with clang-tidy".format(srcs[0].basename),
