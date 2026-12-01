@@ -57,3 +57,42 @@ def update_flag(flag, msvc):
         # strip all other microsoft params
         return []
     return flags
+
+def split_resource_dir_args(compiler_args):
+    """Splits -resource-dir out of the compiler arguments.
+
+    clang-tidy adds its own default -resource-dir unless it finds one among the
+    compiler arguments on its command line. It doesn't look inside a --config
+    file, which the Clang driver only reads later, and the default it adds then
+    wins. With a hermetic toolchain that passes -resource-dir, Clang's builtin
+    headers (stddef.h, ...) are then not found.
+
+    Only top-level options are split out. An -X option (-Xclang, -Xpreprocessor,
+    ...) and the argument it forwards stay together with the other arguments.
+
+    Args:
+        compiler_args: list of compiler arguments
+
+    Returns:
+        A tuple of the -resource-dir arguments and all other arguments.
+    """
+    resource_dir_args = []
+    other_args = []
+    is_resource_dir_value = False
+    is_forwarded_value = False
+    for arg in compiler_args:
+        if is_resource_dir_value:
+            resource_dir_args.append(arg)
+            is_resource_dir_value = False
+        elif is_forwarded_value:
+            other_args.append(arg)
+            is_forwarded_value = False
+        elif arg == "-resource-dir":
+            resource_dir_args.append(arg)
+            is_resource_dir_value = True
+        elif arg.startswith("-resource-dir="):
+            resource_dir_args.append(arg)
+        else:
+            other_args.append(arg)
+            is_forwarded_value = arg.startswith("-X")
+    return resource_dir_args, other_args
