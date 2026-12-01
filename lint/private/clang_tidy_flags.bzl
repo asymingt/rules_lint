@@ -94,5 +94,16 @@ def split_resource_dir_args(compiler_args):
             resource_dir_args.append(arg)
         else:
             other_args.append(arg)
-            is_forwarded_value = arg.startswith("-X")
+            is_forwarded_value = _forwards_next_arg(arg)
     return resource_dir_args, other_args
+
+def _forwards_next_arg(arg):
+    """Whether arg is an -X option that forwards the next argument.
+
+    Most -X options (-Xclang, -Xarch_<arch>, ...) take the next argument, and so
+    does -Xopenmp-target=<triple>. Joined forms such as -Xclang=<arg> and the
+    -X, -Xparser and -Xcompiler flags don't.
+    """
+    if not arg.startswith("-X") or arg in ("-X", "-Xparser", "-Xcompiler"):
+        return False
+    return "=" not in arg or arg.startswith("-Xopenmp-target=")

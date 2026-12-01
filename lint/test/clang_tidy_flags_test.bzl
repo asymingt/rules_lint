@@ -85,6 +85,15 @@ def _split_resource_dir_args_test_impl(ctx):
     # An -X option and the argument it forwards stay with the other arguments.
     forwarded = ["-Xclang", "-resource-dir", "-Xclang", "a/b", "-Xpreprocessor", "-resource-dir=c"]
     asserts.equals(env, ([], forwarded), split_resource_dir_args(forwarded))
+    forwarded = ["-Xopenmp-target=nvptx64", "-resource-dir=a", "-Xarch_x86_64", "-resource-dir=b"]
+    asserts.equals(env, ([], forwarded), split_resource_dir_args(forwarded))
+
+    # A joined -Xclang=<arg> doesn't forward the next argument.
+    asserts.equals(
+        env,
+        (["-resource-dir=a/b"], ["-Xclang=-fno-builtin", "-X"]),
+        split_resource_dir_args(["-Xclang=-fno-builtin", "-resource-dir=a/b", "-X"]),
+    )
     return unittest.end(env)
 
 split_resource_dir_args_test = unittest.make(_split_resource_dir_args_test_impl)
